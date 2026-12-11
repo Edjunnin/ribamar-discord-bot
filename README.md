@@ -1,0 +1,34 @@
+# Ribamar — Discord AI Bot (Chat + Call ao Vivo + Música)
+
+Bot de Discord integrado à API do Google Gemini (chat de texto + chamada de voz em tempo real via Gemini Live API) com busca na web, identificação de falante e reprodução de música simultânea à conversa.
+
+## Requisitos
+
+- Node.js 22+
+- Python 3.10+ com `yt-dlp` (`pip install -U yt-dlp`)
+- `ffmpeg` disponível no `PATH`
+
+## Instalação e Execução
+
+1. Instale as dependências:
+   ```bash
+   npm install
+   pip install -U yt-dlp
+   ```
+2. Copie `.env.example` para `.env` e preencha `DISCORD_TOKEN`, `DISCORD_CLIENT_ID` e `GEMINI_API_KEY`.
+3. Registre os comandos slash:
+   ```bash
+   npm run deploy
+   ```
+4. Inicie o bot:
+   ```bash
+   npm start
+   ```
+
+## Comandos
+
+- `/entrar` — Entra na sua call atual (Gemini Live API).
+- `/sair` — Sai da call de voz.
+- `/voz` — Troca a voz do Ribamar ao vivo (`Algenib`, `Charon`, `Orus`, `Umbriel`, `Puck`, `Fenrir`).
+- `/modo` — Alterna entre modo `chamado` (responde ao chamar "Ribamar") e `livre`.
+- `/perguntar`, `/limpar`, `/modelo` — Interação e controle no chat de texto.
