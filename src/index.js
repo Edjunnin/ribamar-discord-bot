@@ -47,6 +47,10 @@ client.once(Events.ClientReady, (readyClient) => {
   );
 });
 
+client.on(Events.VoiceStateUpdate, (oldState, newState) => {
+  voiceManager.handleVoiceStateUpdate(oldState, newState);
+});
+
 async function runAiQuery({ channelId, userId, authorLabel, prompt, saveToHistory }) {
   const history = saveToHistory ? memory.getHistory(channelId) : [];
   const formattedPrompt = `${authorLabel}: ${prompt}`;
@@ -174,6 +178,91 @@ client.on(Events.InteractionCreate, async (interaction) => {
     return;
   }
 
+  if (interaction.commandName === 'tocar') {
+    if (!interaction.guildId) {
+      await interaction.reply({
+        content: 'Esse comando só funciona em servidores.',
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+    const query = interaction.options.getString('musica', true);
+    await interaction.deferReply();
+    const result = await voiceManager.playMusic(interaction.guildId, query);
+    await interaction.editReply({ content: result.message, allowedMentions: SAFE_MENTIONS });
+    return;
+  }
+
+  if (interaction.commandName === 'pular') {
+    if (!interaction.guildId) {
+      await interaction.reply({
+        content: 'Esse comando só funciona em servidores.',
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+    const result = voiceManager.skipMusic(interaction.guildId);
+    await interaction.reply({ content: result.message, allowedMentions: SAFE_MENTIONS });
+    return;
+  }
+
+  if (interaction.commandName === 'pausar') {
+    if (!interaction.guildId) {
+      await interaction.reply({
+        content: 'Esse comando só funciona em servidores.',
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+    const result = voiceManager.togglePauseMusic(interaction.guildId);
+    await interaction.reply({ content: result.message, allowedMentions: SAFE_MENTIONS });
+    return;
+  }
+
+  if (interaction.commandName === 'parar') {
+    if (!interaction.guildId) {
+      await interaction.reply({
+        content: 'Esse comando só funciona em servidores.',
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+    const result = voiceManager.stopMusic(interaction.guildId);
+    await interaction.reply({ content: result.message, allowedMentions: SAFE_MENTIONS });
+    return;
+  }
+
+  if (interaction.commandName === 'volume') {
+    if (!interaction.guildId) {
+      await interaction.reply({
+        content: 'Esse comando só funciona em servidores.',
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+    const nivel = interaction.options.getInteger('nivel', true);
+    const result = voiceManager.setMusicVolume(interaction.guildId, nivel);
+    await interaction.reply({ content: result.message, flags: MessageFlags.Ephemeral });
+    return;
+  }
+
+  if (interaction.commandName === 'fila') {
+    if (!interaction.guildId) {
+      await interaction.reply({
+        content: 'Esse comando só funciona em servidores.',
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+    const result = voiceManager.getMusicQueue(interaction.guildId);
+    await interaction.reply({
+      content: result.message,
+      allowedMentions: SAFE_MENTIONS,
+      flags: MessageFlags.Ephemeral,
+    });
+    return;
+  }
+
   if (interaction.commandName === 'perguntar') {
     const limitCheck = rateLimiter.check(interaction.user.id);
     if (!limitCheck.ok) {
@@ -229,6 +318,14 @@ client.on(Events.MessageCreate, async (message) => {
   const isDm = !message.guildId;
   if (!isDm && config.allowedChannelIds && !config.allowedChannelIds.has(message.channelId)) {
     return;
+  }
+
+  if (!isDm) {
+    const me = message.guild?.members?.me;
+    const perms = me ? message.channel.permissionsFor?.(me) : null;
+    if (perms && !perms.has(PermissionFlagsBits.SendMessages)) {
+      return;
+    }
   }
 
   const isMentioned = message.mentions.users.has(client.user.id);
@@ -308,6 +405,12 @@ function shutdown(signal) {
 
 process.on('SIGINT', () => shutdown('SIGINT'));
 process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('unhandledRejection', (err) => {
+  console.error('[UnhandledRejection]', err);
+});
+process.on('uncaughtException', (err) => {
+  console.error('[UncaughtException]', err);
+});
 
 client.login(config.discordToken).catch((err) => {
   console.error('Falha ao conectar no Discord:', err);

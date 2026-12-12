@@ -3,7 +3,7 @@ import { createAudioResource, StreamType } from '@discordjs/voice';
 
 const FRAME_BYTES = 3840; // 20ms @ 48kHz stereo s16le (960 * 2 * 2)
 const FRAME_MS = 20;
-const LEAD_FRAMES = 5; // mantém 100ms à frente no PassThrough (imune ao jitter de timer do Windows)
+const LEAD_FRAMES = 5; // 100ms à frente no PassThrough (imune ao jitter de timer do Windows)
 const VOICE_PREBUFFER_BYTES = 23040; // 120ms pre-buffer para voz sem engasgos
 const MUSIC_HIGH_WATER_BYTES = FRAME_BYTES * 60; // ~1.2s de buffer de música
 const MUSIC_LOW_WATER_BYTES = FRAME_BYTES * 25; // ~0.5s retoma ffmpeg
@@ -65,6 +65,8 @@ export class PcmAudioMixer {
     this.musicQueue = new ByteQueue();
     this.musicStream = null;
     this.musicEnded = true;
+    this.musicPaused = false;
+    this.onMusicDrained = null;
 
     this.outStream = null;
     this.timer = null;
@@ -79,14 +81,46 @@ export class PcmAudioMixer {
     return Date.now() < this.voiceTailUntil;
   }
 
-  hasMusic() {
+  hasActiveMusic() {
+    if (this.musicPaused) return false;
     return this.musicQueue.totalBytes > 0 || (this.musicStream !== null && !this.musicEnded);
+  }
+
+  hasMusicLoaded() {
+    return this.musicQueue.totalBytes > 0 || (this.musicStream !== null && !this.musicEnded);
+  }
+
+  isMusicPaused() {
+    return this.musicPaused;
+  }
+
+  getMusicVolumePercent() {
+    return Math.round(this.musicVolume * 100);
   }
 
   setMusicVolume(percent) {
     const clamped = Math.max(0, Math.min(100, Number(percent) || 35));
     this.musicVolume = clamped / 100;
     return clamped;
+  }
+
+  pauseMusic() {
+    if (!this.hasMusicLoaded()) return false;
+    this.musicPaused = true;
+    if (this.musicStream) {
+      this.musicStream.pause();
+    }
+    return true;
+  }
+
+  resumeMusic() {
+    if (!this.hasMusicLoaded()) return false;
+    this.musicPaused = false;
+    if (this.musicStream && this.musicQueue.totalBytes < MUSIC_HIGH_WATER_BYTES) {
+      this.musicStream.resume();
+    }
+    this._ensureLoop();
+    return true;
   }
 
   pushVoice(pcm48kStereo) {
@@ -112,25 +146,27 @@ export class PcmAudioMixer {
     this.voiceQueue.clear();
     this.voiceStarted = false;
     this.voiceTailUntil = 0;
-    if (!this.hasMusic()) {
+    if (!this.hasActiveMusic()) {
       this._stopOutputStream();
     }
   }
 
-  attachMusicStream(readable) {
+  attachMusicStream(readable, onDrained) {
     this.clearMusic();
     if (this.destroyed || !readable) return;
 
     this.musicStream = readable;
     this.musicEnded = false;
+    this.musicPaused = false;
+    this.onMusicDrained = onDrained || null;
 
     readable.on('data', (chunk) => {
       if (this.destroyed || this.musicStream !== readable) return;
       this.musicQueue.push(chunk);
-      if (this.musicQueue.totalBytes >= MUSIC_HIGH_WATER_BYTES) {
+      if (this.musicPaused || this.musicQueue.totalBytes >= MUSIC_HIGH_WATER_BYTES) {
         readable.pause();
       }
-      if (this.musicQueue.totalBytes >= FRAME_BYTES * LEAD_FRAMES) {
+      if (!this.musicPaused && this.musicQueue.totalBytes >= FRAME_BYTES * LEAD_FRAMES) {
         this._ensureLoop();
       }
     });
@@ -139,6 +175,11 @@ export class PcmAudioMixer {
       if (this.musicStream !== readable) return;
       this.musicEnded = true;
       this.musicStream = null;
+      if (this.musicQueue.totalBytes === 0) {
+        this._notifyMusicDrained();
+      } else if (!this.musicPaused) {
+        this._ensureLoop();
+      }
     };
 
     readable.on('end', onFinish);
@@ -149,7 +190,16 @@ export class PcmAudioMixer {
     });
   }
 
+  _notifyMusicDrained() {
+    const cb = this.onMusicDrained;
+    this.onMusicDrained = null;
+    if (cb && !this.destroyed) {
+      cb();
+    }
+  }
+
   clearMusic() {
+    this.onMusicDrained = null;
     if (this.musicStream) {
       try {
         this.musicStream.destroy();
@@ -159,6 +209,7 @@ export class PcmAudioMixer {
       this.musicStream = null;
     }
     this.musicEnded = true;
+    this.musicPaused = false;
     this.musicQueue.clear();
     if (!this.isVoiceSpeaking()) {
       this._stopOutputStream();
@@ -213,9 +264,12 @@ export class PcmAudioMixer {
         this.voiceStarted = false;
       }
 
-      const musicFrame = this.musicQueue.pull(FRAME_BYTES);
-      if (this.musicStream && this.musicQueue.totalBytes < MUSIC_LOW_WATER_BYTES) {
+      const musicFrame = this.musicPaused ? null : this.musicQueue.pull(FRAME_BYTES);
+      if (!this.musicPaused && this.musicStream && this.musicQueue.totalBytes < MUSIC_LOW_WATER_BYTES) {
         this.musicStream.resume();
+      }
+      if (this.musicEnded && this.musicQueue.totalBytes === 0 && this.onMusicDrained) {
+        this._notifyMusicDrained();
       }
 
       if (!voiceFrame && !musicFrame) {
@@ -232,7 +286,7 @@ export class PcmAudioMixer {
 
     if (!wroteAny) {
       this.idleTicks += 1;
-      if (this.idleTicks >= 15 && !this.hasMusic()) {
+      if (this.idleTicks >= 15 && !this.hasActiveMusic()) {
         this._stopOutputStream();
         return;
       }

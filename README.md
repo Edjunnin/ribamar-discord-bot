@@ -28,7 +28,8 @@ Bot de Discord integrado à API do Google Gemini (chat de texto + chamada de voz
 ## Comandos
 
 - `/entrar` — Entra na sua call atual (Gemini Live API).
-- `/sair` — Sai da call de voz.
+- `/sair` — Sai da call de voz (também desconecta automaticamente após 90s sem humanos na sala).
 - `/voz` — Troca a voz do Ribamar ao vivo (`Algenib`, `Charon`, `Orus`, `Umbriel`, `Puck`, `Fenrir`).
 - `/modo` — Alterna entre modo `chamado` (responde ao chamar "Ribamar") e `livre`.
+- `/tocar`, `/pular`, `/pausar`, `/parar`, `/volume`, `/fila` — Controle de música e fila na call (também funciona por voz).
 - `/perguntar`, `/limpar`, `/modelo` — Interação e controle no chat de texto.

@@ -4,6 +4,8 @@ import { searchWeb } from './websearch.js';
 const LIVE_WS_BASE =
   'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
 
+const MAX_RECENT_TURNS = 6;
+
 const LIVE_TOOLS = [
   {
     functionDeclarations: [
@@ -25,7 +27,7 @@ const LIVE_TOOLS = [
       {
         name: 'tocar_musica',
         description:
-          'Busca e toca uma música no canal de voz do Discord. A música continua tocando ao fundo enquanto a conversa segue normalmente.',
+          'Busca e toca uma música no canal de voz do Discord (ou adiciona na fila se já houver música tocando). A música continua tocando ao fundo enquanto a conversa segue normalmente.',
         parameters: {
           type: 'OBJECT',
           properties: {
@@ -38,9 +40,30 @@ const LIVE_TOOLS = [
         },
       },
       {
+        name: 'pular_musica',
+        description: 'Pula a música atual e toca a próxima da fila.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {},
+        },
+      },
+      {
+        name: 'pausar_musica',
+        description: 'Pausa ou retoma a música que está tocando na call.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            acao: {
+              type: 'STRING',
+              description: '"pausar", "retomar" ou "alternar".',
+            },
+          },
+        },
+      },
+      {
         name: 'parar_musica',
         description:
-          'Para imediatamente a música que está tocando no canal de voz do Discord. Use quando pedirem para parar, desligar ou tirar a música.',
+          'Para imediatamente a música e limpa a fila no canal de voz do Discord. Use quando pedirem para parar, desligar ou tirar a música.',
         parameters: {
           type: 'OBJECT',
           properties: {},
@@ -60,6 +83,14 @@ const LIVE_TOOLS = [
           required: ['porcentagem'],
         },
       },
+      {
+        name: 'fila_musica',
+        description: 'Consulta qual música está tocando agora e quais estão na fila.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {},
+        },
+      },
     ],
   },
 ];
@@ -77,9 +108,22 @@ export class GeminiLiveSession extends EventEmitter {
     this.ready = false;
     this.closed = false;
     this.reconnecting = false;
+    this.resumptionHandle = null;
+    this.recentTurns = [];
   }
 
-  connect() {
+  recordTurn(userText, botText) {
+    if (!userText && !botText) return;
+    this.recentTurns.push({
+      user: (userText || '').slice(0, 180),
+      bot: (botText || '').slice(0, 180),
+    });
+    if (this.recentTurns.length > MAX_RECENT_TURNS) {
+      this.recentTurns.shift();
+    }
+  }
+
+  connect({ useResumption = true } = {}) {
     if (this.closed) return Promise.resolve();
 
     return new Promise((resolve, reject) => {
@@ -96,6 +140,8 @@ export class GeminiLiveSession extends EventEmitter {
           reject(new Error('Timeout ao conectar na Gemini Live API'));
         }
       }, 10_000);
+
+      const handleToUse = useResumption ? this.resumptionHandle : null;
 
       ws.onopen = () => {
         if (this.ws !== ws) return;
@@ -116,6 +162,7 @@ export class GeminiLiveSession extends EventEmitter {
                 parts: [{ text: this.systemPrompt }],
               },
               proactivity: { proactiveAudio: true },
+              sessionResumption: handleToUse ? { handle: handleToUse } : {},
               realtimeInputConfig: {
                 automaticActivityDetection: {
                   disabled: false,
@@ -143,19 +190,23 @@ export class GeminiLiveSession extends EventEmitter {
           return;
         }
 
+        if (msg.sessionResumptionUpdate?.newHandle) {
+          this.resumptionHandle = msg.sessionResumptionUpdate.newHandle;
+        }
+
         if (msg.setupComplete) {
           this.ready = true;
           if (!settled) {
             settled = true;
             clearTimeout(timeout);
-            resolve();
+            resolve({ resumed: Boolean(handleToUse) });
           }
           this.emit('ready');
           return;
         }
 
         if (msg.goAway) {
-          console.log('[LiveAPI] goAway recebido, reconectando...');
+          console.log('[LiveAPI] goAway recebido, reconectando com retomada de sessão...');
           this._scheduleReconnect();
           return;
         }
@@ -275,6 +326,33 @@ export class GeminiLiveSession extends EventEmitter {
     }
   }
 
+  _injectMemoryRecap() {
+    if (!this.ready || this.ws?.readyState !== WebSocket.OPEN) return;
+    if (this.recentTurns.length === 0) return;
+
+    const summary = this.recentTurns
+      .map((t) => `- Call: ${t.user} | Ribamar: ${t.bot}`)
+      .join('\n');
+
+    this.ws.send(
+      JSON.stringify({
+        clientContent: {
+          turns: [
+            {
+              role: 'user',
+              parts: [
+                {
+                  text: `(contexto silencioso da conversa antes da reconexão; apenas lembre disso e não responda agora:\n${summary})`,
+                },
+              ],
+            },
+          ],
+          turnComplete: false,
+        },
+      })
+    );
+  }
+
   _detachAndCloseCurrentSocket() {
     const oldWs = this.ws;
     this.ws = null;
@@ -304,9 +382,29 @@ export class GeminiLiveSession extends EventEmitter {
       }
       try {
         this._detachAndCloseCurrentSocket();
-        await this.connect();
+        let res;
+        try {
+          res = await this.connect({ useResumption: true });
+        } catch (resumeErr) {
+          if (this.resumptionHandle) {
+            console.warn(
+              `[LiveAPI] Retomada com handle falhou (${resumeErr.message}), reconectando com resumo...`
+            );
+            this.resumptionHandle = null;
+            this._detachAndCloseCurrentSocket();
+            res = await this.connect({ useResumption: false });
+          } else {
+            throw resumeErr;
+          }
+        }
+
+        if (!res?.resumed) {
+          this._injectMemoryRecap();
+        }
         this.reconnecting = false;
-        console.log('[LiveAPI] Reconectado com sucesso.');
+        console.log(
+          `[LiveAPI] Reconectado com sucesso (${res?.resumed ? 'sessão retomada' : 'memória restaurada'}).`
+        );
         this.emit('reconnected');
       } catch (err) {
         this.reconnecting = false;
@@ -321,8 +419,10 @@ export class GeminiLiveSession extends EventEmitter {
   async setVoice(voiceName) {
     this.voiceName = voiceName;
     if (this.closed) return;
+    this.resumptionHandle = null;
     this._detachAndCloseCurrentSocket();
-    await this.connect();
+    await this.connect({ useResumption: false });
+    this._injectMemoryRecap();
   }
 
   sendSpeakerContext(speakerName) {
@@ -333,7 +433,11 @@ export class GeminiLiveSession extends EventEmitter {
           turns: [
             {
               role: 'user',
-              parts: [{ text: `(contexto silencioso: quem vai falar agora na call é ${speakerName}; não leia este aviso)` }],
+              parts: [
+                {
+                  text: `(contexto silencioso: quem vai falar agora na call é ${speakerName}; não leia este aviso)`,
+                },
+              ],
             },
           ],
           turnComplete: false,

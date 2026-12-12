@@ -72,4 +72,43 @@ export const commands = [
           { name: 'Livre (responde tudo na call sem precisar falar o nome)', value: 'livre' }
         )
     ),
+
+  new SlashCommandBuilder()
+    .setName('tocar')
+    .setDescription('Toca uma música na call (ou adiciona à fila se já estiver tocando)')
+    .addStringOption((opt) =>
+      opt
+        .setName('musica')
+        .setDescription('Nome da música/artista ou link do YouTube')
+        .setRequired(true)
+        .setMaxLength(300)
+    ),
+
+  new SlashCommandBuilder()
+    .setName('pular')
+    .setDescription('Pula para a próxima música da fila'),
+
+  new SlashCommandBuilder()
+    .setName('pausar')
+    .setDescription('Pausa ou retoma a música atual na call'),
+
+  new SlashCommandBuilder()
+    .setName('parar')
+    .setDescription('Para a música e limpa a fila'),
+
+  new SlashCommandBuilder()
+    .setName('volume')
+    .setDescription('Ajusta o volume da música na call (0 a 100)')
+    .addIntegerOption((opt) =>
+      opt
+        .setName('nivel')
+        .setDescription('Volume em porcentagem (ex.: 35)')
+        .setRequired(true)
+        .setMinValue(0)
+        .setMaxValue(100)
+    ),
+
+  new SlashCommandBuilder()
+    .setName('fila')
+    .setDescription('Mostra a música atual e a fila de músicas na call'),
 ];
