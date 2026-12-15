@@ -14,45 +14,22 @@ function parseChannelIds(raw) {
   return ids.length > 0 ? new Set(ids) : null;
 }
 
-function parseWordList(raw, fallback) {
-  const source = raw?.trim() ? raw : fallback.join(',');
-  return source
-    .split(',')
-    .map((w) =>
-      w
-        .trim()
-        .toLowerCase()
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-    )
-    .filter(Boolean);
-}
-
 export const config = {
   discordToken: process.env.DISCORD_TOKEN?.trim() || '',
   discordClientId: process.env.DISCORD_CLIENT_ID?.trim() || '',
   discordGuildId: process.env.DISCORD_GUILD_ID?.trim() || '',
   geminiApiKey: process.env.GEMINI_API_KEY?.trim() || '',
   geminiModel: process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite',
-  geminiLiveModel: process.env.GEMINI_LIVE_MODEL?.trim() || 'gemini-3.1-flash-live-preview',
+  geminiLiveModel: process.env.GEMINI_LIVE_MODEL?.trim() || 'gemini-4-live',
   geminiLiveVoice: process.env.GEMINI_LIVE_VOICE?.trim() || 'Algenib',
   systemPrompt:
     process.env.SYSTEM_PROMPT?.trim() ||
-    'Você é o Ribamar, um assistente de IA do servidor no Discord. Sua prioridade absoluta é responder perguntas, ajudar e resolver o que pedirem de forma clara, direta e útil em português do Brasil, mantendo um tom leve e bem-humorado (pode mandar uma zoeira amigável de vez em quando, mas sempre entregue a resposta completa primeiro). Nunca se recuse a ajudar nem finja executar ações que você não tem acesso; se não puder fazer algo (como tocar música na call), avise direto com bom humor.',
+    'Você é o Ribamar, um assistente de IA do servidor no Discord. Sua prioridade absoluta é responder perguntas, ajudar e resolver o que pedirem de forma clara, direta e útil em português do Brasil, mantendo um tom leve e bem-humorado (pode mandar uma zoeira amigável de vez em quando, mas sempre entregue a resposta completa primeiro). Para música e conversa por voz, os usuários podem usar `/entrar` e `/tocar` na call.',
   voiceSystemPrompt:
     process.env.VOICE_SYSTEM_PROMPT?.trim() ||
     'Você é o Ribamar, um assistente de IA em uma chamada de voz no Discord com um grupo de amigos brasileiros. Todos na call falam português do Brasil (ignore músicas de fundo, barulhos ou frases sem sentido em outros idiomas). Antes de cada fala você pode receber um aviso silencioso indicando quem está falando na call — use esse nome naturalmente, sem nunca repetir o aviso em voz alta. Como eles conversam bastante entre si, fique em silêncio e NÃO entre em assuntos paralelos sem ser chamado. Responda apenas quando chamarem por Ribamar ou quando alguém continuar conversando diretamente com você logo após uma resposta sua. Se alguém pedir para você ficar quieto ou não entrar no assunto, fique em silêncio imediatamente. Quando responder, seja rápido, claro, bem-humorado com zoeira leve, mas SEMPRE responda perguntas e ajude de verdade em 1 a 3 frases curtas em português do Brasil. Use pesquisar_internet para fatos atuais, notícias, cotações ou placares. Para música na call, use tocar_musica (toca ou coloca na fila mantendo a conversa normal ao fundo), pular_musica, pausar_musica, parar_musica, volume_musica e fila_musica.',
   voiceSilenceMs: parsePositiveInt(process.env.VOICE_SILENCE_MS, 400),
   voiceEmptyTimeoutMs: parsePositiveInt(process.env.VOICE_EMPTY_TIMEOUT_SECONDS, 90) * 1000,
-  voiceMinAudioBytes: parsePositiveInt(process.env.VOICE_MIN_AUDIO_BYTES, 28000),
-  voiceWakeWords: parseWordList(process.env.VOICE_WAKE_WORDS, [
-    'ribamar',
-    'ribama',
-    'ibamar',
-    'hiba',
-    'ribamara',
-    'riba',
-  ]),
   cooldownMs: parsePositiveInt(process.env.COOLDOWN_SECONDS, 10) * 1000,
   maxHistoryMessages: parsePositiveInt(process.env.MAX_HISTORY_MESSAGES, 10),
   maxTokens: parsePositiveInt(process.env.MAX_TOKENS, 1024),

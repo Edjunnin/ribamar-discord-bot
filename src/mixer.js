@@ -99,7 +99,8 @@ export class PcmAudioMixer {
   }
 
   setMusicVolume(percent) {
-    const clamped = Math.max(0, Math.min(100, Number(percent) || 35));
+    const parsed = Number(percent);
+    const clamped = Number.isFinite(parsed) ? Math.max(0, Math.min(100, parsed)) : 35;
     this.musicVolume = clamped / 100;
     return clamped;
   }

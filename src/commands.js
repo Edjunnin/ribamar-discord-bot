@@ -24,13 +24,29 @@ export const commands = [
 
   new SlashCommandBuilder()
     .setName('modelo')
-    .setDescription('Mostra ou altera o modelo ativo do Google Gemini')
+    .setDescription('Mostra ou altera o modelo ativo do chat de texto (Google Gemini)')
     .addStringOption((opt) =>
       opt
         .setName('novo')
-        .setDescription('ID do novo modelo Gemini (somente administradores)')
+        .setDescription('ID do novo modelo Gemini para texto (somente administradores)')
         .setRequired(false)
         .setMaxLength(120)
+    ),
+
+  new SlashCommandBuilder()
+    .setName('modelo-live')
+    .setDescription('Troca o modelo de voz (Gemini Live API) usado na call')
+    .addStringOption((opt) =>
+      opt
+        .setName('modelo')
+        .setDescription('Escolha o modelo da call')
+        .setRequired(true)
+        .addChoices(
+          { name: 'gemini-4-live (Padrão / Mais recente)', value: 'gemini-4-live' },
+          { name: 'gemini-3.8-live (Rápido / Alternativo)', value: 'gemini-3.8-live' },
+          { name: 'gemini-3.1-flash-live-preview (Alternativo)', value: 'gemini-3.1-flash-live-preview' },
+          { name: 'gemini-2.5-flash-native-audio-latest (Estável)', value: 'gemini-2.5-flash-native-audio-latest' }
+        )
     ),
 
   new SlashCommandBuilder()

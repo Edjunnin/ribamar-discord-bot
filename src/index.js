@@ -81,6 +81,20 @@ async function runAiQuery({ channelId, userId, authorLabel, prompt, saveToHistor
 client.on(Events.InteractionCreate, async (interaction) => {
   if (!interaction.isChatInputCommand()) return;
 
+  try {
+    await handleSlashCommand(interaction);
+  } catch (err) {
+    console.error(`Erro no comando /${interaction.commandName}:`, err);
+    const errText = 'Ocorreu um erro inesperado ao executar esse comando.';
+    if (interaction.deferred || interaction.replied) {
+      await interaction.editReply({ content: errText }).catch(() => {});
+    } else {
+      await interaction.reply({ content: errText, flags: MessageFlags.Ephemeral }).catch(() => {});
+    }
+  }
+});
+
+async function handleSlashCommand(interaction) {
   if (interaction.commandName === 'limpar') {
     const cleared = memory.clear(interaction.channelId);
     await interaction.reply({
@@ -113,9 +127,24 @@ client.on(Events.InteractionCreate, async (interaction) => {
 
     activeModel = newModel;
     await interaction.reply({
-      content: `Modelo alterado para \`${activeModel}\` (válido até reiniciar o bot).`,
+      content: `Modelo de texto alterado para \`${activeModel}\` (válido até reiniciar o bot).`,
       flags: MessageFlags.Ephemeral,
     });
+    return;
+  }
+
+  if (interaction.commandName === 'modelo-live') {
+    if (!interaction.guildId) {
+      await interaction.reply({
+        content: 'Esse comando só funciona em servidores.',
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+    const chosen = interaction.options.getString('modelo', true);
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    const result = await voiceManager.setLiveModel(interaction.guildId, chosen);
+    await interaction.editReply({ content: result.message });
     return;
   }
 
@@ -188,6 +217,13 @@ client.on(Events.InteractionCreate, async (interaction) => {
     }
     const query = interaction.options.getString('musica', true);
     await interaction.deferReply();
+    if (!voiceManager.isInCall(interaction.guildId)) {
+      const joined = await voiceManager.joinChannel(interaction);
+      if (!joined.ok) {
+        await interaction.editReply({ content: joined.message });
+        return;
+      }
+    }
     const result = await voiceManager.playMusic(interaction.guildId, query);
     await interaction.editReply({ content: result.message, allowedMentions: SAFE_MENTIONS });
     return;
@@ -310,7 +346,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
       await interaction.editReply({ content: userMsg, allowedMentions: SAFE_MENTIONS });
     }
   }
-});
+}
 
 client.on(Events.MessageCreate, async (message) => {
   if (message.author.bot || !client.user) return;
@@ -323,7 +359,10 @@ client.on(Events.MessageCreate, async (message) => {
   if (!isDm) {
     const me = message.guild?.members?.me;
     const perms = me ? message.channel.permissionsFor?.(me) : null;
-    if (perms && !perms.has(PermissionFlagsBits.SendMessages)) {
+    const requiredPerm = message.channel.isThread?.()
+      ? PermissionFlagsBits.SendMessagesInThreads
+      : PermissionFlagsBits.SendMessages;
+    if (perms && !perms.has(requiredPerm)) {
       return;
     }
   }

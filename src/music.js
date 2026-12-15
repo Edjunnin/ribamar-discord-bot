@@ -49,7 +49,7 @@ export class MusicPlayer {
       throw new Error('Nenhum resultado encontrado para essa música.');
     }
 
-    return { title: lines[0], streamUrl: lines[1], query };
+    return { title: lines[0], streamUrl: lines[1], query, resolvedAt: Date.now() };
   }
 
   async play(query, { immediate = false } = {}) {
@@ -90,9 +90,23 @@ export class MusicPlayer {
     return { ok: true, acao: 'tocando', titulo: track.title };
   }
 
-  _startTrack(track) {
+  async _startTrack(track, { retried = false } = {}) {
     this._killFfmpeg();
     this.currentTrack = track;
+    const startedSeq = this.playSeq;
+
+    // Re-resolve URLs assinadas que ficaram muito tempo na fila (> 15 min)
+    const isStale = !track.resolvedAt || Date.now() - track.resolvedAt > 15 * 60 * 1000;
+    if (isStale && !retried) {
+      try {
+        const fresh = await this._resolveTrack(track.query);
+        if (this.destroyed || startedSeq !== this.playSeq) return;
+        track.streamUrl = fresh.streamUrl;
+        track.resolvedAt = fresh.resolvedAt;
+      } catch (err) {
+        console.warn('[Music] Falha ao renovar URL na fila, tentando URL atual:', err.message);
+      }
+    }
 
     const ff = spawn(
       'ffmpeg',
@@ -120,6 +134,7 @@ export class MusicPlayer {
     );
 
     this.ffmpegProc = ff;
+    const startedAt = Date.now();
 
     ff.stderr.setEncoding('utf8');
     ff.stderr.on('data', (msg) => {
@@ -127,13 +142,37 @@ export class MusicPlayer {
       if (trimmed) console.error('[Music ffmpeg]', trimmed);
     });
 
-    ff.on('exit', () => {
+    ff.on('exit', (code) => {
       if (this.ffmpegProc === ff) {
         this.ffmpegProc = null;
       }
+      // Se falhou logo no início com erro, tenta renovar a URL uma vez
+      if (
+        !this.destroyed &&
+        startedSeq === this.playSeq &&
+        this.currentTrack === track &&
+        code !== 0 &&
+        code !== null &&
+        Date.now() - startedAt < 2500 &&
+        !retried
+      ) {
+        console.warn(`[Music] ffmpeg saiu com código ${code} no início; renovando stream...`);
+        this._resolveTrack(track.query)
+          .then((fresh) => {
+            if (this.destroyed || startedSeq !== this.playSeq) return;
+            track.streamUrl = fresh.streamUrl;
+            track.resolvedAt = fresh.resolvedAt;
+            this._startTrack(track, { retried: true });
+          })
+          .catch((err) => {
+            console.error('[Music] Falha na renovação, avançando fila:', err.message);
+            if (!this.destroyed && startedSeq === this.playSeq) {
+              this._advanceQueue();
+            }
+          });
+      }
     });
 
-    const startedSeq = this.playSeq;
     this.mixer.attachMusicStream(ff.stdout, () => {
       if (this.destroyed || startedSeq !== this.playSeq) return;
       if (this.currentTrack !== track) return;

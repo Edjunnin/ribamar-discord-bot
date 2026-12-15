@@ -122,6 +122,7 @@ export class VoiceManager {
   constructor({ config }) {
     this.config = config;
     this.sessions = new Map();
+    this.joiningGuilds = new Set();
   }
 
   async joinChannel(interaction) {
@@ -130,11 +131,24 @@ export class VoiceManager {
       return { ok: false, message: 'Entre em um canal de voz primeiro antes de usar `/entrar`.' };
     }
 
+    if (this.joiningGuilds.has(interaction.guildId)) {
+      return { ok: false, message: 'Já estou conectando na call, aguarde um instante.' };
+    }
+
     const existing = this.sessions.get(interaction.guildId);
     if (existing && existing.channelId === voiceChannel.id) {
       return { ok: true, message: `Já estou conectado em **${voiceChannel.name}** (Gemini Live API).` };
     }
 
+    this.joiningGuilds.add(interaction.guildId);
+    try {
+      return await this._doJoinChannel(interaction, voiceChannel, existing);
+    } finally {
+      this.joiningGuilds.delete(interaction.guildId);
+    }
+  }
+
+  async _doJoinChannel(interaction, voiceChannel, existing) {
     if (existing) {
       this.leaveGuild(interaction.guildId);
     }
@@ -329,6 +343,30 @@ export class VoiceManager {
     }
   }
 
+  async setLiveModel(guildId, modelName) {
+    this.config.geminiLiveModel = modelName;
+    const session = this.sessions.get(guildId);
+    if (!session || session.destroyed) {
+      return {
+        ok: true,
+        message: `Modelo de call alterado para \`${modelName}\` (será usado quando eu entrar na call).`,
+      };
+    }
+
+    session.mixer.stopVoice();
+    session.lastNotifiedSpeaker = null;
+    try {
+      await session.live.setModel(modelName);
+      return {
+        ok: true,
+        message: `Modelo da call trocado para \`${modelName}\` sem desconectar. Pode testar!`,
+      };
+    } catch (err) {
+      console.error('[Voice setLiveModel error]', err);
+      return { ok: false, message: `Erro ao trocar o modelo da call: ${err.message}` };
+    }
+  }
+
   setMode(guildId, mode) {
     const session = this.sessions.get(guildId);
     if (!session || session.destroyed) {
@@ -346,6 +384,11 @@ export class VoiceManager {
         ? 'Modo **livre** ativado: agora respondo sem precisar dizer "Ribamar".'
         : 'Modo **chamado** ativado: agora só respondo quando chamarem por "Ribamar".',
     };
+  }
+
+  isInCall(guildId) {
+    const session = this.sessions.get(guildId);
+    return Boolean(session && !session.destroyed);
   }
 
   async playMusic(guildId, query) {

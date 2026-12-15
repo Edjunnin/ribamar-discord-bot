@@ -143,21 +143,27 @@ export class GeminiLiveSession extends EventEmitter {
 
       const handleToUse = useResumption ? this.resumptionHandle : null;
 
+      const supportsThinkingLevel = /gemini-3\.1-flash-live/i.test(this.model);
+
       ws.onopen = () => {
         if (this.ws !== ws) return;
+        const generationConfig = {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName: this.voiceName },
+            },
+          },
+        };
+        if (supportsThinkingLevel) {
+          generationConfig.thinkingConfig = { thinkingLevel: 'MINIMAL' };
+        }
+
         ws.send(
           JSON.stringify({
             setup: {
               model: this.model,
-              generationConfig: {
-                responseModalities: ['AUDIO'],
-                thinkingConfig: { thinkingLevel: 'MINIMAL' },
-                speechConfig: {
-                  voiceConfig: {
-                    prebuiltVoiceConfig: { voiceName: this.voiceName },
-                  },
-                },
-              },
+              generationConfig,
               systemInstruction: {
                 parts: [{ text: this.systemPrompt }],
               },
@@ -268,7 +274,26 @@ export class GeminiLiveSession extends EventEmitter {
           return;
         }
         if (!this.closed) {
-          console.warn(`[LiveAPI] Conexão fechada (${ev.code}: ${ev.reason || ''}), reconectando...`);
+          const isQuotaErr = /quota|resource_exhausted|rate.?limit|1011|1008/i.test(
+            `${ev.code} ${ev.reason || ''}`
+          );
+          if (isQuotaErr && this.model === 'models/gemini-4-live') {
+            console.warn(
+              '[LiveAPI] Limite/erro no gemini-4-live; alternando automaticamente para gemini-3.8-live.'
+            );
+            this.model = 'models/gemini-3.8-live';
+            this.resumptionHandle = null;
+          } else if (isQuotaErr && this.model === 'models/gemini-3.8-live') {
+            console.warn(
+              '[LiveAPI] Limite/erro no gemini-3.8-live; alternando automaticamente para gemini-3.1-flash-live-preview.'
+            );
+            this.model = 'models/gemini-3.1-flash-live-preview';
+            this.resumptionHandle = null;
+          } else {
+            console.warn(
+              `[LiveAPI] Conexão fechada (${ev.code}: ${ev.reason || ''}), reconectando...`
+            );
+          }
           this._scheduleReconnect();
         }
       };
@@ -418,6 +443,15 @@ export class GeminiLiveSession extends EventEmitter {
 
   async setVoice(voiceName) {
     this.voiceName = voiceName;
+    if (this.closed) return;
+    this.resumptionHandle = null;
+    this._detachAndCloseCurrentSocket();
+    await this.connect({ useResumption: false });
+    this._injectMemoryRecap();
+  }
+
+  async setModel(modelName) {
+    this.model = modelName.startsWith('models/') ? modelName : `models/${modelName}`;
     if (this.closed) return;
     this.resumptionHandle = null;
     this._detachAndCloseCurrentSocket();
