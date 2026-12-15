@@ -299,7 +299,11 @@ export class PcmAudioMixer {
   }
 
   _mixFrames(voiceFrame, musicFrame) {
-    const targetGain = voiceFrame ? this.musicVolume * DUCK_MULTIPLIER : this.musicVolume;
+    const targetGain = this.musicPaused
+      ? 0
+      : voiceFrame
+        ? this.musicVolume * DUCK_MULTIPLIER
+        : this.musicVolume;
     this.currentMusicGain += (targetGain - this.currentMusicGain) * 0.25;
 
     if (voiceFrame && !musicFrame) {

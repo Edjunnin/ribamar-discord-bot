@@ -216,6 +216,8 @@ export class VoiceManager {
     const session = {
       guildId: interaction.guildId,
       channelId: voiceChannel.id,
+      channelName: voiceChannel.name,
+      connectedAt: Date.now(),
       guild: interaction.guild,
       connection,
       player,
@@ -465,6 +467,49 @@ export class VoiceManager {
       ok: true,
       message: `**Tocando agora${statusLabel}:** ${st.atual} (volume: ${st.volume}%)${queueBlock}`,
     };
+  }
+
+  getCallStatus(guildId) {
+    const session = this.sessions.get(guildId);
+    if (!session || session.destroyed) {
+      return {
+        ok: true,
+        message: `Fora da call no momento.\n- **Modelo padrão:** \`${this.config.geminiLiveModel}\`\n- **Voz padrão:** \`${this.config.geminiLiveVoice}\``,
+      };
+    }
+
+    const mins = Math.max(0, Math.floor((Date.now() - session.connectedAt) / 60_000));
+    const music = session.music.getStatus();
+    const musicLine = music.tocando
+      ? `${music.atual}${music.pausado ? ' (pausada)' : ''} | Volume: ${music.volume}% | Na fila: ${music.fila.length}`
+      : `Nenhuma (Volume: ${music.volume}%)`;
+
+    return {
+      ok: true,
+      message: [
+        `**Ribamar na call:** ${session.channelName} (${mins} min conectado)`,
+        `- **Modelo Live:** \`${session.live.model.replace(/^models\//, '')}\``,
+        `- **Voz:** \`${session.live.voiceName}\``,
+        `- **Modo:** ${session.freeMode ? 'Livre (sem wake word)' : 'Chamado ("Ribamar")'}`,
+        `- **Música:** ${musicLine}`,
+      ].join('\n'),
+    };
+  }
+
+  async resetCallMemory(guildId) {
+    const session = this.sessions.get(guildId);
+    if (!session || session.destroyed) {
+      return { ok: false, message: 'Não estou em nenhuma call agora.' };
+    }
+    session.mixer.stopVoice();
+    session.lastNotifiedSpeaker = null;
+    session.conversationActiveUntil = 0;
+    try {
+      await session.live.resetMemory();
+      return { ok: true, message: 'Memória da conversa na call resetada sem desconectar.' };
+    } catch (err) {
+      return { ok: false, message: `Erro ao resetar sessão: ${err.message}` };
+    }
   }
 
   leaveGuild(guildId) {
@@ -816,9 +861,12 @@ export class VoiceManager {
         }
       });
 
+      let decodeErrorCount = 0;
       decoder.on('error', (err) => {
-        console.error('[Voice decoder error]', err.message);
-        releaseSpeaker(false);
+        decodeErrorCount += 1;
+        if (decodeErrorCount === 1) {
+          console.warn('[Voice decoder warning]', err.message);
+        }
       });
 
       decoder.on('end', () => {

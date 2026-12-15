@@ -86,8 +86,24 @@ export class MusicPlayer {
       };
     }
 
-    this._startTrack(track);
+    await this._startTrack(track);
     return { ok: true, acao: 'tocando', titulo: track.title };
+  }
+
+  _prefetchNextTrack() {
+    if (this.destroyed || this.queue.length === 0) return;
+    const next = this.queue[0];
+    if (next.streamUrl && next.resolvedAt && Date.now() - next.resolvedAt < 10 * 60 * 1000) {
+      return;
+    }
+    this._resolveTrack(next.query)
+      .then((fresh) => {
+        if (!this.destroyed && this.queue[0] === next) {
+          next.streamUrl = fresh.streamUrl;
+          next.resolvedAt = fresh.resolvedAt;
+        }
+      })
+      .catch(() => {});
   }
 
   async _startTrack(track, { retried = false } = {}) {
@@ -181,6 +197,7 @@ export class MusicPlayer {
     });
 
     console.log(`[Music] Tocando: ${track.title}`);
+    this._prefetchNextTrack();
   }
 
   _advanceQueue() {

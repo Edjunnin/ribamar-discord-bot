@@ -127,4 +127,12 @@ export const commands = [
   new SlashCommandBuilder()
     .setName('fila')
     .setDescription('Mostra a música atual e a fila de músicas na call'),
+
+  new SlashCommandBuilder()
+    .setName('status')
+    .setDescription('Mostra o estado atual do Ribamar (modelo, voz, modo e música)'),
+
+  new SlashCommandBuilder()
+    .setName('resetar-call')
+    .setDescription('Limpa a memória da conversa atual na call sem desconectar'),
 ];

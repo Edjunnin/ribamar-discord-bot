@@ -143,7 +143,7 @@ export class GeminiLiveSession extends EventEmitter {
 
       const handleToUse = useResumption ? this.resumptionHandle : null;
 
-      const supportsThinkingLevel = /gemini-3\.1-flash-live/i.test(this.model);
+      const supportsThinkingLevel = /gemini-(3\.1-flash-live|4-live)/i.test(this.model);
 
       ws.onopen = () => {
         if (this.ws !== ws) return;
@@ -168,6 +168,7 @@ export class GeminiLiveSession extends EventEmitter {
                 parts: [{ text: this.systemPrompt }],
               },
               proactivity: { proactiveAudio: true },
+              contextWindowCompression: { slidingWindow: {} },
               sessionResumption: handleToUse ? { handle: handleToUse } : {},
               realtimeInputConfig: {
                 automaticActivityDetection: {
@@ -301,50 +302,39 @@ export class GeminiLiveSession extends EventEmitter {
   }
 
   async _handleToolCalls(functionCalls) {
-    const functionResponses = [];
     const allowed = this.shouldAllowToolCall ? this.shouldAllowToolCall() : true;
 
-    for (const call of functionCalls) {
-      if (!allowed) {
-        console.log(`[LiveAPI Tool ignorada] ${call.name}`);
-        functionResponses.push({
-          id: call.id,
-          name: call.name,
-          response: { ignorado: true, instrucao: 'Conversa paralela; fique em silêncio.' },
-        });
-        continue;
-      }
-
-      if (call.name === 'pesquisar_internet') {
-        const consulta = call.args?.consulta || '';
-        console.log(`[LiveAPI WebSearch] "${consulta}"`);
-        const result = await searchWeb(consulta);
-        functionResponses.push({
-          id: call.id,
-          name: call.name,
-          response: result,
-        });
-        continue;
-      }
-
-      if (this.onToolCall) {
-        try {
-          const result = await this.onToolCall(call.name, call.args || {});
-          functionResponses.push({
+    const functionResponses = await Promise.all(
+      functionCalls.map(async (call) => {
+        if (!allowed) {
+          console.log(`[LiveAPI Tool ignorada] ${call.name}`);
+          return {
             id: call.id,
             name: call.name,
-            response: result ?? { ok: true },
-          });
-        } catch (err) {
-          console.error(`[LiveAPI Tool ${call.name} error]`, err.message);
-          functionResponses.push({
-            id: call.id,
-            name: call.name,
-            response: { ok: false, error: err.message },
-          });
+            response: { ignorado: true, instrucao: 'Conversa paralela; fique em silêncio.' },
+          };
         }
-      }
-    }
+
+        if (call.name === 'pesquisar_internet') {
+          const consulta = call.args?.consulta || '';
+          console.log(`[LiveAPI WebSearch] "${consulta}"`);
+          const result = await searchWeb(consulta);
+          return { id: call.id, name: call.name, response: result };
+        }
+
+        if (this.onToolCall) {
+          try {
+            const result = await this.onToolCall(call.name, call.args || {});
+            return { id: call.id, name: call.name, response: result ?? { ok: true } };
+          } catch (err) {
+            console.error(`[LiveAPI Tool ${call.name} error]`, err.message);
+            return { id: call.id, name: call.name, response: { ok: false, error: err.message } };
+          }
+        }
+
+        return { id: call.id, name: call.name, response: { ok: false, error: 'Sem handler.' } };
+      })
+    );
 
     if (functionResponses.length > 0 && this.ready && this.ws?.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify({ toolResponse: { functionResponses } }));
@@ -439,6 +429,14 @@ export class GeminiLiveSession extends EventEmitter {
         }
       }
     }, delayMs);
+  }
+
+  async resetMemory() {
+    this.recentTurns = [];
+    this.resumptionHandle = null;
+    if (this.closed) return;
+    this._detachAndCloseCurrentSocket();
+    await this.connect({ useResumption: false });
   }
 
   async setVoice(voiceName) {

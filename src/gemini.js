@@ -100,10 +100,21 @@ export async function askGemini({
   systemPrompt,
   history,
   userMessage,
+  images = [],
   maxTokens,
   disableThinking = false,
   enableWebSearch = true,
 }) {
+  const userParts = [{ text: userMessage }];
+  for (const img of images) {
+    userParts.push({
+      inlineData: {
+        mimeType: img.mimeType,
+        data: img.base64,
+      },
+    });
+  }
+
   const contents = [
     ...history.map((msg) => ({
       role: msg.role === 'assistant' ? 'model' : 'user',
@@ -111,9 +122,12 @@ export async function askGemini({
     })),
     {
       role: 'user',
-      parts: [{ text: userMessage }],
+      parts: userParts,
     },
   ];
+
+  const nowStr = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+  const enrichedSystemPrompt = `${systemPrompt}\nData/hora atual (Brasília): ${nowStr}.`;
 
   const generationConfig = { maxOutputTokens: maxTokens };
   if (disableThinking) {
@@ -121,7 +135,7 @@ export async function askGemini({
   }
 
   const basePayload = {
-    systemInstruction: { parts: [{ text: systemPrompt }] },
+    systemInstruction: { parts: [{ text: enrichedSystemPrompt }] },
     contents,
     generationConfig,
     ...(enableWebSearch ? { tools: WEB_SEARCH_TOOL } : {}),
@@ -138,6 +152,7 @@ export async function askGemini({
         systemPrompt,
         history,
         userMessage,
+        images,
         maxTokens,
         disableThinking: false,
         enableWebSearch,
@@ -175,7 +190,7 @@ export async function askGemini({
       apiKey,
       model,
       payload: {
-        systemInstruction: { parts: [{ text: systemPrompt }] },
+        systemInstruction: { parts: [{ text: enrichedSystemPrompt }] },
         contents: followUpContents,
         generationConfig,
       },

@@ -51,7 +51,38 @@ client.on(Events.VoiceStateUpdate, (oldState, newState) => {
   voiceManager.handleVoiceStateUpdate(oldState, newState);
 });
 
-async function runAiQuery({ channelId, userId, authorLabel, prompt, saveToHistory }) {
+const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+const ALLOWED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
+
+async function extractMessageImages(message) {
+  const attachments = [...message.attachments.values()]
+    .filter((att) => {
+      const ct = att.contentType?.split(';')[0]?.trim().toLowerCase();
+      return ct && ALLOWED_IMAGE_TYPES.has(ct) && att.size <= MAX_IMAGE_BYTES;
+    })
+    .slice(0, 2);
+
+  if (attachments.length === 0) return [];
+
+  const images = [];
+  for (const att of attachments) {
+    try {
+      const res = await fetch(att.url, { signal: AbortSignal.timeout(8_000) });
+      if (!res.ok) continue;
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.length > MAX_IMAGE_BYTES) continue;
+      images.push({
+        mimeType: att.contentType.split(';')[0].trim().toLowerCase(),
+        base64: buf.toString('base64'),
+      });
+    } catch {
+      // ignora anexo que falhar
+    }
+  }
+  return images;
+}
+
+async function runAiQuery({ channelId, userId, authorLabel, prompt, images = [], saveToHistory }) {
   const history = saveToHistory ? memory.getHistory(channelId) : [];
   const formattedPrompt = `${authorLabel}: ${prompt}`;
 
@@ -63,6 +94,7 @@ async function runAiQuery({ channelId, userId, authorLabel, prompt, saveToHistor
       systemPrompt: config.systemPrompt,
       history,
       userMessage: formattedPrompt,
+      images,
       maxTokens: config.maxTokens,
       disableThinking: true,
     });
@@ -299,6 +331,36 @@ async function handleSlashCommand(interaction) {
     return;
   }
 
+  if (interaction.commandName === 'status') {
+    if (!interaction.guildId) {
+      await interaction.reply({
+        content: 'Esse comando só funciona em servidores.',
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+    const result = voiceManager.getCallStatus(interaction.guildId);
+    await interaction.reply({
+      content: result.message,
+      flags: MessageFlags.Ephemeral,
+    });
+    return;
+  }
+
+  if (interaction.commandName === 'resetar-call') {
+    if (!interaction.guildId) {
+      await interaction.reply({
+        content: 'Esse comando só funciona em servidores.',
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    const result = await voiceManager.resetCallMemory(interaction.guildId);
+    await interaction.editReply({ content: result.message });
+    return;
+  }
+
   if (interaction.commandName === 'perguntar') {
     const limitCheck = rateLimiter.check(interaction.user.id);
     if (!limitCheck.ok) {
@@ -382,15 +444,19 @@ client.on(Events.MessageCreate, async (message) => {
   if (!isDm && !isMentioned && !isReplyToBot) return;
 
   const mentionPattern = new RegExp(`<@!?${client.user.id}>`, 'g');
-  const prompt = message.content.replace(mentionPattern, '').trim();
+  const rawPrompt = message.content.replace(mentionPattern, '').trim();
+  const hasImageAttachment = [...message.attachments.values()].some((att) =>
+    ALLOWED_IMAGE_TYPES.has(att.contentType?.split(';')[0]?.trim().toLowerCase() || '')
+  );
 
-  if (!prompt) {
+  if (!rawPrompt && !hasImageAttachment) {
     await message.reply({
-      content: 'Envie uma pergunta junto com a menção ou use `/perguntar`.',
+      content: 'Envie uma pergunta ou imagem junto com a menção, ou use `/perguntar`.',
       allowedMentions: SAFE_MENTIONS,
     });
     return;
   }
+  const prompt = rawPrompt || 'Descreva ou comente esta imagem.';
 
   const limitCheck = rateLimiter.check(message.author.id);
   if (!limitCheck.ok) {
@@ -408,11 +474,13 @@ client.on(Events.MessageCreate, async (message) => {
   }, 8000);
 
   try {
+    const images = await extractMessageImages(message);
     const answer = await runAiQuery({
       channelId: message.channelId,
       userId: message.author.id,
       authorLabel: message.member?.displayName || message.author.displayName || message.author.username,
       prompt,
+      images,
       saveToHistory: true,
     });
 
