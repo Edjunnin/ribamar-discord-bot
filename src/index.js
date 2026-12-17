@@ -29,11 +29,7 @@ function getTextSystemPrompt() {
 }
 
 function maybeRememberFact(guildId, authorLabel, text) {
-  const m = (text || '').match(/\b(?:lembra|lembre|anota|anote|guarda|guarde)\s+(?:que\s+)?(.{3,220})$/i);
-  if (!m) return null;
-  const fact = m[1].trim().replace(/[.?!]+$/, '');
-  if (!fact) return null;
-  return persistentMemory.addFact({ text: `${authorLabel}: ${fact}`, author: authorLabel, guildId });
+  return persistentMemory.extractFactFromText({ text, author: authorLabel, guildId });
 }
 
 const rateLimiter = new UserRateLimiter(config.cooldownMs);
@@ -248,7 +244,7 @@ async function handleSlashCommand(interaction) {
   if (interaction.commandName === 'modo') {
     if (!interaction.guildId) {
       await interaction.reply({
-        content: 'Esse comando s? funciona em servidores.',
+        content: 'Esse comando só funciona em servidores.',
         flags: MessageFlags.Ephemeral,
       });
       return;

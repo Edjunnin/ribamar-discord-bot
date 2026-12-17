@@ -6,6 +6,7 @@ const MAX_LOG_LINES = 2000;
 const MAX_LOG_LINES_KEEP = 1500;
 const MAX_CONTEXT_FACTS = 60;
 const MAX_CONTEXT_LOG = 24;
+const MAX_CACHED_LOGS = 200;
 
 function ensureDir(dir) {
   fs.mkdirSync(dir, { recursive: true });
@@ -40,6 +41,26 @@ export class PersistentMemory {
     if (!Array.isArray(this.facts)) this.facts = [];
     this.state = safeReadJson(this.stateFile, {});
     if (!this.state || typeof this.state !== 'object') this.state = {};
+    this.recentLogs = this._loadInitialLogs();
+  }
+
+  _loadInitialLogs() {
+    try {
+      if (!fs.existsSync(this.logFile)) return [];
+      const raw = fs.readFileSync(this.logFile, 'utf8');
+      const lines = raw.split('\n').filter(Boolean);
+      const parsed = [];
+      for (const line of lines.slice(-MAX_CACHED_LOGS)) {
+        try {
+          parsed.push(JSON.parse(line));
+        } catch {
+          // skip bad line
+        }
+      }
+      return parsed;
+    } catch {
+      return [];
+    }
   }
 
   getMode() {
@@ -92,6 +113,17 @@ export class PersistentMemory {
     return fact;
   }
 
+  extractFactFromText({ text, author, guildId }) {
+    const m = (text || '').match(
+      /\b(?:lembra|lembre|anota|anote|guarda|guarde)\s+(?:que\s+)?(.{3,220})$/i
+    );
+    if (!m) return null;
+    const fact = m[1].trim().replace(/[.?!]+$/, '');
+    if (!fact) return null;
+    const label = author || 'Usuário';
+    return this.addFact({ text: `${label}: ${fact}`, author: label, guildId });
+  }
+
   removeFact(text) {
     const needle = (text ?? '').toString().trim().toLowerCase();
     if (!needle) return false;
@@ -111,15 +143,19 @@ export class PersistentMemory {
   appendLog(entry) {
     try {
       ensureDir(this.memoryDir);
-      const line = JSON.stringify({
+      const item = {
         ts: new Date().toISOString(),
         guildId: entry.guildId || null,
         channelId: entry.channelId || null,
         author: (entry.author ?? '').toString().slice(0, 80) || null,
         role: entry.role === 'assistant' ? 'assistant' : 'user',
         content: (entry.content ?? '').toString().replace(/\s+/g, ' ').slice(0, 500),
-      });
-      fs.appendFileSync(this.logFile, line + '\n', 'utf8');
+      };
+      this.recentLogs.push(item);
+      if (this.recentLogs.length > MAX_CACHED_LOGS) {
+        this.recentLogs = this.recentLogs.slice(-MAX_CACHED_LOGS);
+      }
+      fs.appendFileSync(this.logFile, JSON.stringify(item) + '\n', 'utf8');
       this._maybeTrimLog();
     } catch (err) {
       console.error('[Memory] Erro ao salvar log:', err.message);
@@ -143,23 +179,9 @@ export class PersistentMemory {
   }
 
   getRecentLog(guildId, limit = MAX_CONTEXT_LOG) {
-    try {
-      if (!fs.existsSync(this.logFile)) return [];
-      const raw = fs.readFileSync(this.logFile, 'utf8');
-      const lines = raw.split('\n').filter(Boolean);
-      const items = [];
-      for (let i = lines.length - 1; i >= 0 && items.length < limit * 3; i--) {
-        try {
-          const obj = JSON.parse(lines[i]);
-          if (!guildId || !obj.guildId || obj.guildId === guildId) items.push(obj);
-        } catch {
-          // skip bad line
-        }
-      }
-      return items.slice(0, limit).reverse();
-    } catch {
-      return [];
-    }
+    return this.recentLogs
+      .filter((obj) => !guildId || !obj.guildId || obj.guildId === guildId)
+      .slice(-limit);
   }
 
   buildContext(guildId) {

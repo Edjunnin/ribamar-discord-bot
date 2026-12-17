@@ -246,3 +246,5 @@ ode --check OK, arquivo reenviado para 192.168.1.25 e bot reiniciado.
 - **2026-12-17** — Corrigido src/commands.js local: opção obediente do /modo tinha sido perdida na versão local (por isso o deploy global/guild anterior não a incluiu). Reaplicada a opção, redeploy feito no guild 858911921477910528 e global, e commands.js atualizado na box.
 
 - **2026-12-17** — /modo obediente confirmado funcionando pelo usuário. src/commands.js corrigido (opção obediente) e redeploy de slash commands feito (guild 858911921477910528 + global). Código atualizado na box. Repositório GitHub atualizado com as mudanças.
+
+- **2026-12-17** — Revisão e correções pós-deploy: restaurado encoding UTF-8 (acentos que tinham virado `?`) em `src/config.js`, `src/commands.js`, `src/gemini.js`, `src/index.js` e `src/voice.js`; adicionado cache em memória (`recentLogs`) e `extractFactFromText()` compartilhado em `src/persistent-memory.js` (evita `readFileSync` a cada mensagem); integrada gravação de fatos e histórico da call (`appendLog`/`extractFactFromText`) em `src/voice.js` (`turnComplete`). Redeploy global dos 16 slash commands concluído.

@@ -84,9 +84,9 @@ export const commands = [
         .setDescription('Modo de comportamento')
         .setRequired(true)
         .addChoices(
-          { name: 'Chamado (s? responde ao chamar "Ribamar")', value: 'chamado' },
+          { name: 'Chamado (só responde ao chamar "Ribamar")', value: 'chamado' },
           { name: 'Livre (responde sem precisar falar o nome)', value: 'livre' },
-          { name: 'Obediente (s? obedece e responde seco: "Ok.")', value: 'obediente' }
+          { name: 'Obediente (só obedece e responde seco: "Ok.")', value: 'obediente' }
         )
     ),
 

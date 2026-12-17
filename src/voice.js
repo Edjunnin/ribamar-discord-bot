@@ -390,10 +390,10 @@ export class VoiceManager {
     const session = this.sessions.get(guildId);
     if (!session || session.destroyed) {
       const msg = mode === 'obediente'
-        ? 'Modo **obediente** salvo: na pr?xima call (e no chat) vou s? obedecer e responder seco.'
+        ? 'Modo **obediente** salvo: na próxima call (e no chat) vou só obedecer e responder seco.'
         : mode === 'livre'
-          ? 'Modo **livre** salvo: na pr?xima call respondo sem precisar dizer "Ribamar".'
-          : 'Modo **chamado** salvo: na pr?xima call s? respondo quando chamarem por "Ribamar".';
+          ? 'Modo **livre** salvo: na próxima call respondo sem precisar dizer "Ribamar".'
+          : 'Modo **chamado** salvo: na próxima call só respondo quando chamarem por "Ribamar".';
       return { ok: true, message: msg };
     }
     session.freeMode = mode === 'livre';
@@ -411,10 +411,10 @@ export class VoiceManager {
     }
 
     const message = mode === 'obediente'
-      ? 'Modo **obediente** ativado: vou s? obedecer e responder curto ("Ok.").'
+      ? 'Modo **obediente** ativado: vou só obedecer e responder curto ("Ok.").'
       : mode === 'livre'
         ? 'Modo **livre** ativado: agora respondo sem precisar dizer "Ribamar".'
-        : 'Modo **chamado** ativado: agora s? respondo quando chamarem por "Ribamar".';
+        : 'Modo **chamado** ativado: agora só respondo quando chamarem por "Ribamar".';
     return { ok: true, message };
   }
 
@@ -690,6 +690,32 @@ export class VoiceManager {
         mixer.endVoiceTurn();
         session.conversationActiveUntil = Date.now() + FOLLOWUP_WINDOW_MS;
         live.recordTurn(userSaid, botSaid);
+        if (this.persistentMemory) {
+          const speakerLabel = session.lastNotifiedSpeaker || 'Call';
+          if (userSaid) {
+            this.persistentMemory.extractFactFromText({
+              text: userSaid,
+              author: speakerLabel,
+              guildId: session.guildId,
+            });
+            this.persistentMemory.appendLog({
+              guildId: session.guildId,
+              channelId: session.channelId,
+              author: speakerLabel,
+              role: 'user',
+              content: userSaid,
+            });
+          }
+          if (botSaid) {
+            this.persistentMemory.appendLog({
+              guildId: session.guildId,
+              channelId: session.channelId,
+              author: 'Ribamar',
+              role: 'assistant',
+              content: botSaid,
+            });
+          }
+        }
         if (userSaid) console.log(`[Live ${session.guildId}] Call: ${userSaid}`);
         if (botSaid) {
           console.log(`[Live ${session.guildId}] Ribamar (${session.turnAudioBytes}B): ${botSaid}`);
@@ -734,8 +760,8 @@ export class VoiceManager {
   }
 
   _sendSpeakerContextIfNeeded(session, userId, speakerName) {
-    const name = sanitizeSpeakerName(speakerName || '') || 'Usu?rio';
-    // reenvia quando o falante dominante mudar (n?o s? no primeiro burst)
+    const name = sanitizeSpeakerName(speakerName || '') || 'Usuário';
+    // reenvia quando o falante dominante mudar (não só no primeiro burst)
     if (session.lastSpeakerContextId === userId && session.lastNotifiedSpeaker === name) return;
     session.lastSpeakerContextId = userId;
     session.lastNotifiedSpeaker = name;
@@ -788,7 +814,7 @@ export class VoiceManager {
             const name = sanitizeSpeakerName(m?.displayName || m?.user?.displayName || m?.user?.username || '');
             const sp = session.speakers.get(userId);
             if (sp && name) sp.name = name;
-            // se esse usu?rio j? est? sendo encaminhado, atualiza o contexto
+            // se esse usuário já está sendo encaminhado, atualiza o contexto
             if (session.dominantSpeakerId === userId && name) {
               session.lastSpeakerContextId = null;
               this._sendSpeakerContextIfNeeded(session, userId, name);
@@ -845,7 +871,7 @@ export class VoiceManager {
 
         if (!sentAnyAudio) {
           sentAnyAudio = true;
-          // Envia o pre-roll (~200ms) primeiro para nunca decepar a primeira s?laba
+          // Envia o pre-roll (~200ms) primeiro para nunca decepar a primeira sílaba
           for (const prevBuf of preRoll) {
             session.live.sendAudioPcm16k(prevBuf);
           }
@@ -853,7 +879,7 @@ export class VoiceManager {
         }
 
         // contexto de falante: reenvia quando o dominante muda
-        const currentName = session.speakers.get(userId)?.name || speakerName || 'Usu?rio';
+        const currentName = session.speakers.get(userId)?.name || speakerName || 'Usuário';
         this._sendSpeakerContextIfNeeded(session, userId, currentName);
 
         session.live.sendAudioPcm16k(batchBuf);
@@ -887,7 +913,7 @@ export class VoiceManager {
       }, 20_000);
 
       session.speakers.set(userId, {
-        name: speakerName || 'Usu?rio',
+        name: speakerName || 'Usuário',
         cleanup: () => {
           releaseSpeaker(false);
           opusStream.destroy();
