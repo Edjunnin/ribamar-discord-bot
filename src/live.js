@@ -457,6 +457,14 @@ export class GeminiLiveSession extends EventEmitter {
     this._injectMemoryRecap();
   }
 
+  async setSystemPrompt(systemPrompt) {
+    this.systemPrompt = systemPrompt;
+    if (this.closed) return;
+    this._detachAndCloseCurrentSocket();
+    await this.connect({ useResumption: false });
+    this._injectMemoryRecap();
+  }
+
   sendSpeakerContext(speakerName) {
     if (!this.ready || this.ws?.readyState !== WebSocket.OPEN || !speakerName) return;
     this.ws.send(

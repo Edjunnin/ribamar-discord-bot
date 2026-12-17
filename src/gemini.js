@@ -98,6 +98,7 @@ export async function askGemini({
   apiKey,
   model,
   systemPrompt,
+  memoryContext = '',
   history,
   userMessage,
   images = [],
@@ -126,8 +127,8 @@ export async function askGemini({
     },
   ];
 
-  const nowStr = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
-  const enrichedSystemPrompt = `${systemPrompt}\nData/hora atual (Brasília): ${nowStr}.`;
+    const nowStr = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+  const enrichedSystemPrompt = `${systemPrompt}${memoryContext || ''}\nData/hora atual (Bras?lia): ${nowStr}.`;
 
   const generationConfig = { maxOutputTokens: maxTokens };
   if (disableThinking) {

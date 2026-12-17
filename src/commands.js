@@ -75,17 +75,18 @@ export const commands = [
         )
     ),
 
-  new SlashCommandBuilder()
+    new SlashCommandBuilder()
     .setName('modo')
-    .setDescription('Alterna se o Ribamar precisa ser chamado pelo nome ou responde livremente')
+    .setDescription('Alterna o comportamento do Ribamar (chamado, livre ou obediente/seco)')
     .addStringOption((opt) =>
       opt
         .setName('tipo')
-        .setDescription('Modo de escuta na call')
+        .setDescription('Modo de comportamento')
         .setRequired(true)
         .addChoices(
-          { name: 'Chamado (só responde ao chamar "Ribamar")', value: 'chamado' },
-          { name: 'Livre (responde tudo na call sem precisar falar o nome)', value: 'livre' }
+          { name: 'Chamado (s? responde ao chamar "Ribamar")', value: 'chamado' },
+          { name: 'Livre (responde sem precisar falar o nome)', value: 'livre' },
+          { name: 'Obediente (s? obedece e responde seco: "Ok.")', value: 'obediente' }
         )
     ),
 

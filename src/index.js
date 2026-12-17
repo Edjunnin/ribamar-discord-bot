@@ -8,6 +8,7 @@ import {
 } from 'discord.js';
 import { assertRequiredEnv, config } from './config.js';
 import { ConversationMemory } from './memory.js';
+import { PersistentMemory } from './persistent-memory.js';
 import { askGemini, GeminiError } from './gemini.js';
 import { SAFE_MENTIONS, splitMessage, UserRateLimiter } from './utils.js';
 import { VoiceManager } from './voice.js';
@@ -20,6 +21,20 @@ const memory = new ConversationMemory({
   maxMessages: config.maxHistoryMessages,
   ttlMs: config.historyTtlMs,
 });
+
+const persistentMemory = new PersistentMemory({ dataDir: config.dataDir });
+
+function getTextSystemPrompt() {
+  return persistentMemory.getMode() === 'obediente' ? config.systemPromptObediente : config.systemPrompt;
+}
+
+function maybeRememberFact(guildId, authorLabel, text) {
+  const m = (text || '').match(/\b(?:lembra|lembre|anota|anote|guarda|guarde)\s+(?:que\s+)?(.{3,220})$/i);
+  if (!m) return null;
+  const fact = m[1].trim().replace(/[.?!]+$/, '');
+  if (!fact) return null;
+  return persistentMemory.addFact({ text: `${authorLabel}: ${fact}`, author: authorLabel, guildId });
+}
 
 const rateLimiter = new UserRateLimiter(config.cooldownMs);
 
@@ -39,7 +54,7 @@ const client = new Client({
   partials: [Partials.Channel],
 });
 
-const voiceManager = new VoiceManager({ config });
+const voiceManager = new VoiceManager({ config, persistentMemory });
 
 client.once(Events.ClientReady, (readyClient) => {
   console.log(
@@ -82,16 +97,19 @@ async function extractMessageImages(message) {
   return images;
 }
 
-async function runAiQuery({ channelId, userId, authorLabel, prompt, images = [], saveToHistory }) {
+async function runAiQuery({ channelId, guildId, userId, authorLabel, prompt, images = [], saveToHistory }) {
   const history = saveToHistory ? memory.getHistory(channelId) : [];
   const formattedPrompt = `${authorLabel}: ${prompt}`;
+
+  maybeRememberFact(guildId, authorLabel, prompt);
 
   rateLimiter.start(userId);
   try {
     const reply = await askGemini({
       apiKey: config.geminiApiKey,
       model: activeModel,
-      systemPrompt: config.systemPrompt,
+      systemPrompt: getTextSystemPrompt(),
+      memoryContext: persistentMemory.buildContext(guildId),
       history,
       userMessage: formattedPrompt,
       images,
@@ -102,6 +120,8 @@ async function runAiQuery({ channelId, userId, authorLabel, prompt, images = [],
     if (saveToHistory) {
       memory.append(channelId, 'user', formattedPrompt);
       memory.append(channelId, 'assistant', reply);
+      persistentMemory.appendLog({ guildId, channelId, author: authorLabel, role: 'user', content: prompt });
+      persistentMemory.appendLog({ guildId, channelId, author: 'Ribamar', role: 'assistant', content: reply });
     }
 
     return reply;
@@ -228,13 +248,13 @@ async function handleSlashCommand(interaction) {
   if (interaction.commandName === 'modo') {
     if (!interaction.guildId) {
       await interaction.reply({
-        content: 'Esse comando só funciona em servidores.',
+        content: 'Esse comando s? funciona em servidores.',
         flags: MessageFlags.Ephemeral,
       });
       return;
     }
     const tipo = interaction.options.getString('tipo', true);
-    const result = voiceManager.setMode(interaction.guildId, tipo);
+    const result = await voiceManager.setMode(interaction.guildId, tipo);
     await interaction.reply({ content: result.message, flags: MessageFlags.Ephemeral });
     return;
   }
